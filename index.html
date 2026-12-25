@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#FF266F">
+  <meta name="description" content="神的笔记：历史与地理的个人知识档案。">
+  <title>神的笔记</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./styles.css">
+  <!-- GSAP 随项目部署，不依赖第三方 CDN；不可用时自动降级。 -->
+  <script defer src="./vendor/gsap.min.js"></script>
+  <script defer src="./app.js"></script>
+</head>
+<body class="is-booting">
+  <a class="skip-link" href="#note-content">跳转至笔记正文</a>
+
+  <!-- 不显示虚构百分比，仅用循环进度条提示正在读取。 -->
+  <div class="boot" id="boot" aria-hidden="true">
+    <div class="boot-content">
+      <p>神寻找中...</p>
+      <div class="boot-track"><span></span></div>
+    </div>
+  </div>
+
+  <header class="topbar" id="topbar">
+    <a class="brand" href="./index.html" aria-label="神的笔记首页">神的笔记</a>
+    <nav class="subjects" aria-label="切换学科">
+      <button class="subject is-active" data-subject="history" aria-pressed="true"><span class="mono">01 /</span> 历史 <span class="subject-en mono">HISTORY</span><span class="subject-arrow" aria-hidden="true">↗</span></button>
+      <button class="subject" data-subject="geography" aria-pressed="false"><span class="mono">02 /</span> 地理 <span class="subject-en mono">GEOGRAPHY</span><span class="subject-arrow" aria-hidden="true">↗</span></button>
+    </nav>
+    <button class="menu-button" id="menu-button" aria-expanded="false" aria-controls="sidebar" aria-label="打开知识目录">☰</button>
+  </header>
+
+  <aside class="sidebar" id="sidebar" aria-label="知识目录">
+    <div class="archive-label"><span class="tiny-square" aria-hidden="true"></span><span id="archive-label">历史知识档案</span><span class="mono" id="archive-count">00</span></div>
+    <nav class="tree" id="tree" aria-label="按单元及章节浏览"><p class="tree-loading">神寻找中...</p></nav>
+  </aside>
+
+  <main id="main">
+    <div class="page-body">
+      <!-- 成功后的状态仅供读屏器播报，不占据页面空间。 -->
+      <p id="load-status" class="load-status" role="status" aria-live="polite">神寻找中...</p>
+      <div id="error-panel" class="error-panel" hidden>
+        <h1 id="error-title">神寻找失败😨😭</h1>
+        <p id="error-message"></p>
+        <button class="solid-button" id="retry-button">重新寻找 ↗</button>
+      </div>
+      <!-- 无卡片容器，正文直接铺满顶部导航和左侧目录以外的阅读区域。 -->
+      <article id="note-content" class="note" aria-label="笔记正文" aria-busy="true" tabindex="-1"></article>
+      <nav class="note-pagination" id="note-pagination" aria-label="笔记翻页" hidden>
+        <button id="previous-note" aria-label="上一篇笔记">← <span>上一篇</span></button>
+        <span class="mono" id="page-number">01 / 01</span>
+        <button id="next-note" aria-label="下一篇笔记"><span>下一篇</span> →</button>
+      </nav>
+    </div>
+  </main>
+  <noscript><div class="noscript">请启用 JavaScript，以读取并浏览笔记。也可以直接打开 <a href="./history.txt">历史文本</a> 或 <a href="./geography.txt">地理文本</a>。</div></noscript>
+</body>
+</html>
