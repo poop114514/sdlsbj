@@ -7,10 +7,11 @@
   <meta name="description" content="神的笔记：历史与地理的个人知识档案。">
   <title>神的笔记</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./styles.css?v=20261226-topic-3">
   <!-- GSAP 随项目部署，不依赖第三方 CDN；不可用时自动降级。 -->
   <script defer src="./vendor/gsap.min.js"></script>
-  <script defer src="./app.js"></script>
+  <!-- 脚本更新时同步修改版本号，避免新 txt 配上浏览器缓存的旧目录逻辑。 -->
+  <script defer src="./app.js?v=20261226-topic-3"></script>
 </head>
 <body class="is-booting">
   <a class="skip-link" href="#note-content">跳转至笔记正文</a>
@@ -34,7 +35,7 @@
 
   <aside class="sidebar" id="sidebar" aria-label="知识目录">
     <div class="archive-label"><span class="tiny-square" aria-hidden="true"></span><span id="archive-label">历史知识档案</span><span class="mono" id="archive-count">00</span></div>
-    <nav class="tree" id="tree" aria-label="按单元及章节浏览"><p class="tree-loading">神寻找中...</p></nav>
+    <nav class="tree" id="tree" aria-label="按章节及独立知识点浏览"><p class="tree-loading">神寻找中...</p></nav>
   </aside>
 
   <main id="main">

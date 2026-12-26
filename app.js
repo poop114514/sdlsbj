@@ -28,6 +28,10 @@ class NoteError extends Error {
  * 时间戳 + no-store 尽量绕过缓存；GitHub Pages 的发布仍需先完成。
  */
 async function loadTextFile(path, { retries = 2, timeout = 8000, signal, onRetry = () => {} } = {}) {
+  // 双击 HTML 时浏览器通常禁止读取同目录 txt，直接说明本地启动方法。
+  if (window.location.protocol === "file:") {
+    throw new NoteError("LOCAL_FILE", "当前通过 file:// 打开页面，浏览器无法正常读取笔记文本。请在项目目录运行 python3 -m http.server 8080，然后访问 http://localhost:8080/。");
+  }
   for (let attempt = 0; attempt <= retries; attempt++) {
     if (signal?.aborted) throw new DOMException("请求已取消", "AbortError");
     const controller = new AbortController();
@@ -98,6 +102,11 @@ function parseNotes(text, subject) {
   const checkHighlight = (item, i) => {
     if (item.highlight !== undefined && !HIGHLIGHTS.has(item.highlight)) throw new NoteError("FORMAT", `第 ${i + 1} 条笔记使用了不支持的 highlight 颜色，须与《数据格式.md》一致。`);
   };
+  const checkTopic = (item, i) => {
+    if (item.topic === undefined) return;
+    if (subject !== "history") throw new NoteError("FORMAT", `第 ${i + 1} 条地理笔记不应包含 topic；该字段仅用于历史知识点。`);
+    checkText(item, "topic", i, true);
+  };
   notes.forEach((note, i) => {
     if (!note || typeof note !== "object" || Array.isArray(note)) throw new NoteError("FORMAT", `第 ${i + 1} 条笔记必须是对象。`);
     ["tittle_0", "tittle_1", "tittle_2"].forEach(key => {
@@ -105,6 +114,8 @@ function parseNotes(text, subject) {
       if (note[key] !== undefined && !note[key].trim()) throw new NoteError("FORMAT", `第 ${i + 1} 条笔记的 ${key} 不应为空；不适用时请省略此字段。`);
     });
     ["year", "content", "tittle_3"].forEach(key => checkText(note, key, i));
+    // topic 标记独立知识点，与普通章节 tittle_1 含义不同。
+    checkTopic(note, i);
     if (note.subject !== undefined && note.subject !== subject) throw new NoteError("FORMAT", `第 ${i + 1} 条笔记的 subject 与当前学科不符。`);
     if (subject === "history" && note.tittle_0 !== undefined && !["文化技术宗教类", "经济与社会治理", "各类历史事件的背景影响等方面"].includes(note.tittle_0)) throw new NoteError("FORMAT", `第 ${i + 1} 条历史笔记的 tittle_0 须使用《数据格式.md》规定的三个分类之一。`);
     if (subject === "history" && note.tittle_3 !== undefined) throw new NoteError("FORMAT", `第 ${i + 1} 条历史笔记不应包含 tittle_3。`);
@@ -115,13 +126,46 @@ function parseNotes(text, subject) {
         if (typeof item === "string") return;
         if (!item || typeof item !== "object" || Array.isArray(item)) throw new NoteError("FORMAT", `第 ${i + 1} 条笔记的 items 条目必须是文本或对象。`);
         ["tittle_3", "heading", "content"].forEach(key => checkText(item, key, i));
+        checkTopic(item, i);
         if (subject === "history" && item.tittle_3 !== undefined) throw new NoteError("FORMAT", `第 ${i + 1} 条历史笔记的小标题请使用 heading，不使用 tittle_3。`);
         checkHighlight(item, i);
       });
     }
-    if (!["tittle_0", "tittle_1", "tittle_2", "tittle_3", "content"].some(key => note[key]?.trim()) && !note.items?.length) throw new NoteError("FORMAT", `第 ${i + 1} 条笔记没有可展示的标题或正文。`);
+    if (!["topic", "tittle_0", "tittle_1", "tittle_2", "tittle_3", "content"].some(key => note[key]?.trim()) && !note.items?.length) throw new NoteError("FORMAT", `第 ${i + 1} 条笔记没有可展示的标题或正文。`);
   });
   return notes;
+}
+
+/** 仅抽出显式标记的知识点；同名 topic 也各自保留一页，不合并内容。 */
+function organizeNotes(notes, subject) {
+  if (subject !== "history") return notes;
+  const chapters = [];
+  const topics = [];
+  notes.forEach(note => {
+    const remaining = [];
+    const extracted = [];
+    (note.items || []).forEach(item => {
+      if (typeof item === "string" || item.topic === undefined) { remaining.push(item); return; }
+      extracted.push({
+        subject, year: note.year, demo: note.demo,
+        tittle_0: note.tittle_0, tittle_1: note.tittle_1,
+        tittle_2: item.heading || item.topic,
+        topic: item.topic, content: item.content, highlight: item.highlight,
+        kind: "topic", sourceTitle: note.tittle_2
+      });
+    });
+    const page = { ...note, items: remaining };
+    if (note.topic !== undefined) {
+      // 对象本身就是一个独立知识点时，在对象上标记；子项仍可单独抽出。
+      const hasBody = Boolean(note.content?.trim() || remaining.length);
+      if (hasBody || !extracted.length) topics.push({ ...page, kind: "topic" });
+    } else if (!extracted.length || note.content?.trim() || note.tittle_3?.trim() || remaining.length) {
+      // 所有正文都被抽走时不留下空白章节页；原本的纯标题页照常保留。
+      chapters.push(page);
+    }
+    topics.push(...extracted);
+  });
+  return [...chapters, ...topics];
 }
 
 function updateSubjectUI(subject) {
@@ -139,27 +183,35 @@ function buildTree() {
   const groups = new Map();
   state.notes.forEach((note, index) => {
     const groupName = note.tittle_0 || "未分类";
-    const chapterName = note.tittle_1 || "单元概览";
+    const isTopic = note.kind === "topic";
+    const title = isTopic ? note.topic : note.tittle_1 || "单元概览";
+    // topic 与章节都是同一分类下的叶节点；共用入口不会合并各页正文。
+    const key = `${isTopic ? "topic" : "chapter"}:${title}`;
     if (!groups.has(groupName)) groups.set(groupName, new Map());
     const chapters = groups.get(groupName);
-    if (!chapters.has(chapterName)) chapters.set(chapterName, []);
-    chapters.get(chapterName).push(index);
+    if (!chapters.has(key)) chapters.set(key, { title, isTopic, indices: [] });
+    chapters.get(key).indices.push(index);
   });
   const fragment = document.createDocumentFragment();
   groups.forEach((chapters, name) => {
     const group = element("details", "tree-group");
     group.open = true;
     const summary = element("summary");
-    const count = [...chapters.values()].reduce((total, pages) => total + pages.length, 0);
+    const count = [...chapters.values()].reduce((total, entry) => total + entry.indices.length, 0);
     const folder = element("span", "folder-icon"); folder.setAttribute("aria-hidden", "true");
     summary.append(element("span", "tree-chevron", "⌄"), folder, element("span", "", name), element("span", "group-count", String(count).padStart(2, "0")));
     group.append(summary);
     const children = element("div", "tree-children");
-    chapters.forEach((indices, chapter) => {
-      const button = element("button", "tree-leaf");
+    chapters.forEach(({ indices, title, isTopic }) => {
+      const button = element("button", isTopic ? "tree-leaf tree-topic" : "tree-leaf");
       button.dataset.indices = indices.join(",");
-      const icon = element("span", "leaf-icon", "⌑"); icon.setAttribute("aria-hidden", "true");
-      button.append(icon, element("span", "", chapter));
+      const icon = element("span", "leaf-icon", isTopic ? "◇" : "⌑"); icon.setAttribute("aria-hidden", "true");
+      const label = element("span", "tree-leaf-label", title);
+      if (isTopic) {
+        // 来源放入悬停提示，保持与普通章节相同的单行结构和缩进。
+        button.title = indices.map(index => state.notes[index].tittle_2 || title).join("\n");
+      }
+      button.append(icon, label);
       button.addEventListener("click", () => { selectNote(indices[0], true); closeMenu(); });
       children.append(button);
     });
@@ -179,11 +231,16 @@ function addHighlight(parent, text, color) {
 function renderNote(note) {
   const article = $("#note-content");
   const config = SUBJECTS[state.subject];
+  const isTopic = note.kind === "topic";
+  article.classList.toggle("is-topic", isTopic);
   const titleRow = element("header", "note-title-row");
-  const title = element("h1", "", note.tittle_2 || note.tittle_1 || note.tittle_0 || `${config.label}笔记`); title.id = "note-title";
+  const chapter = note.tittle_1;
+  const title = element("h1", "", note.tittle_2 || note.topic || chapter || note.tittle_0 || `${config.label}笔记`); title.id = "note-title";
   const meta = element("div", "note-meta mono");
   if (note.year) meta.append(element("span", "note-badge", note.year));
-  meta.append(element("span", "", [note.tittle_0, note.tittle_1].filter(Boolean).join(" / ")));
+  if (isTopic) meta.append(element("span", "topic-badge", `专题 / ${note.topic}`));
+  meta.append(element("span", "", [note.tittle_0, chapter].filter(Boolean).join(" / ")));
+  if (note.sourceTitle) meta.append(element("span", "", `来源：${note.sourceTitle}`));
   if (note.demo === true) meta.append(element("span", "demo-badge", "示例内容"));
   titleRow.append(title, meta);
   article.replaceChildren(titleRow);
@@ -309,7 +366,7 @@ async function loadSubject(subject, initialIndex = 0) {
       }
     });
     if (request !== state.request) return;
-    state.notes = parseNotes(text, subject);
+    state.notes = organizeNotes(parseNotes(text, subject), subject);
     buildTree();
     $("#note-content").hidden = false;
     selectNote(initialIndex, false, !state.initial);

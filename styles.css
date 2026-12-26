@@ -2,6 +2,7 @@
 :root {
   --pink: #FF266F;
   --red: #FF3B3B;
+  --topic: #245AC2;
   --paper: #FAF9F6;
   --white: #FFF;
   --ink: #292728;
@@ -73,10 +74,15 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 .tree-leaf { position: relative; display: flex; align-items: center; gap: 9px; width: 100%; padding: 12px 10px; text-align: left; background: transparent; color: #7D7570; font-size: 12px; }
 .tree-leaf::before { content: ""; position: absolute; width: 9px; height: 1px; background: #DDD5D1; left: -14px; }
 .tree-leaf::after { content: "↗"; margin-left: auto; font: 12px var(--mono); visibility: hidden; }
+.tree-leaf > span:nth-child(2) { min-width: 0; overflow-wrap: anywhere; }
 .tree-leaf.is-active { background: var(--pink); color: white; }
 .tree-leaf.is-active::after { visibility: visible; }
 .tree-leaf:hover:not(.is-active) { color: var(--pink); background: #F8E8EC; }
 .leaf-icon { font: 12px var(--mono); }
+.tree-topic { color: var(--topic); }
+.tree-topic:hover:not(.is-active) { color: var(--topic); background: #EAF0FC; }
+.tree-topic.is-active { color: white; background: var(--topic); }
+.topic-badge, .note.is-topic h1 { color: var(--topic); }
 
 main { margin-left: var(--sidebar); padding-top: var(--header); min-height: 100vh; }
 /* 不限制最大宽度，不绘制卡片底色、外框或装饰边角。 */
