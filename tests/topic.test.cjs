@@ -147,16 +147,36 @@ test("专题连续渲染朝代标签、小标题和正文，颜色区分且不�
   assert.ok(nodes.some(node => node.style["--highlight"] === "#FF9933"));
 });
 
-test("顶层及分项 topic 都必须是非空历史字段，章节名可与之不同", () => {
+test("顶层及分项 topic 都必须是非空字符串，历史和地理都可使用", () => {
   for (const topic of [null, "", "  ", 42, [], {}]) {
     assert.throws(() => parse([{ topic }]), error => error.code === "FORMAT");
     assert.throws(() => parse([{ items: [{ topic }] }]), error => error.code === "FORMAT");
   }
   assert.doesNotThrow(() => parse([{ tittle_1: "章节", topic: "知识点" }]));
-  assert.throws(() => parse([{ topic: "知识点" }], "geography"), error => error.code === "FORMAT");
-  assert.throws(() => parse([{ items: [{ topic: "知识点" }] }], "geography"), error => error.code === "FORMAT");
+  assert.doesNotThrow(() => parse([{ topic: "知识点" }], "geography"));
+  assert.doesNotThrow(() => parse([{ items: [{ topic: "知识点" }] }], "geography"));
   const geography = parse([{ tittle_1: "大气", items: [{ tittle_3: "气温", content: "地理正文" }] }], "geography");
   assert.deepEqual(json(context.organizeNotes(geography, "geography")), json(geography));
+});
+
+test("地理答题模板抽为同一专题页，来源课时与普通知识点保留", () => {
+  const input = context.parseNotes(fs.readFileSync(path.join(root, "geography.txt"), "utf8"), "geography");
+  const result = context.organizeNotes(input, "geography");
+  const template = result.find(page => page.topic === "答题模板");
+  assert.ok(template);
+  assert.equal(template.kind, "topic");
+  assert.equal(template.sections.length, 3);
+  assert.deepEqual(json(template.sections.map(section => section.tittle_1)), [
+    "太阳对地球的影响", "大气受热过程和大气运动", "大气受热过程和大气运动"
+  ]);
+  assert.deepEqual(json(template.sections.map(section => section.tittle_2)), [
+    "描述空间分布类题的一般方法",
+    "利用大气削弱作用原理分析某地区太阳能的多寡",
+    "风向判读的三步骤"
+  ]);
+  const solar = result.find(page => page.tittle_1 === "太阳对地球的影响");
+  assert.ok(solar.items.some(item => item.tittle_3 === "太阳辐射对地球的影响"));
+  assert.equal(result.filter(page => page.topic === "答题模板").length, 1);
 });
 
 test("17 条源记录生成 10 个普通页面和 1 个宗教专题，7 段正文逐条保留一次", () => {

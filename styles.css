@@ -88,7 +88,6 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 .topic-line { display: inline; margin: 0; color: #6D6561; }
 .topic-line + .topic-line::before { content: " "; white-space: pre; }
 .topic-point-heading { color: var(--ink); font-weight: 750; }
-.topic-point-content.has-highlight { border-bottom: 2px solid var(--highlight); }
 
 main { margin-left: var(--sidebar); padding-top: var(--header); min-height: 100vh; }
 /* 不限制最大宽度，不绘制卡片底色、外框或装饰边角。 */
@@ -106,10 +105,28 @@ main { margin-left: var(--sidebar); padding-top: var(--header); min-height: 100v
 .note-item-number { font: 11px var(--mono); color: var(--pink); flex-shrink: 0; }
 .note h2 { color: var(--pink); font-size: 20px; line-height: 1.6; margin: 0; font-weight: 750; overflow-wrap: anywhere; }
 .note-item > p { font-size: 16px; line-height: 2.15; letter-spacing: .2px; margin: 0 0 0 30px; color: #6D6561; white-space: pre-wrap; overflow-wrap: anywhere; }
-/* 荧光标记保留细小错位切片，不再附加宣传文字。 */
-.highlight-note { position: relative; margin: 20px 0 0 30px; border-left: 3px solid var(--highlight, var(--pink)); padding: 12px 18px; font-size: 16px; line-height: 2.1; color: #625651; white-space: pre-wrap; overflow-wrap: anywhere; }
-.highlight-note::before { content: ""; position: absolute; right: 5px; top: -3px; width: 27px; height: 5px; background: var(--highlight, var(--pink)); transform: skewX(-33deg); }
-.highlight-note::after { content: ""; position: absolute; right: -3px; top: 6px; width: 13px; height: 3px; background: var(--highlight, var(--pink)); }
+/* 文字荧光底纹：主体仅 18% 不透明度，边缘降至 6%，保留文字本身的对比度。 */
+.highlight-note { margin: 20px 0 0 30px; padding: 0; font-size: 16px; line-height: 2.1; color: #625651; white-space: pre-wrap; overflow-wrap: anywhere; }
+.highlight-ink, .topic-point-content.has-highlight {
+  border: 0;
+  border-radius: 0;
+  padding: .08em .15em;
+  background: linear-gradient(to bottom,
+    color-mix(in srgb, var(--highlight, var(--pink)) 6%, transparent),
+    color-mix(in srgb, var(--highlight, var(--pink)) 18%, transparent) 22%,
+    color-mix(in srgb, var(--highlight, var(--pink)) 18%, transparent) 78%,
+    color-mix(in srgb, var(--highlight, var(--pink)) 6%, transparent));
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+/* 宽表格仅在自身区域滚动，正文保持铺满布局。键盘可聚焦后横向滚动。 */
+.note-table-scroll { max-width: 100%; min-width: 0; overflow-x: auto; margin: 20px 0 0 30px; overscroll-behavior-x: contain; }
+.note-table-scroll:focus-visible { outline: 2px solid var(--pink); outline-offset: 4px; }
+.note-table { width: 100%; min-width: calc(var(--table-columns) * 140px); border-collapse: collapse; table-layout: fixed; font-size: 15px; line-height: 1.9; text-align: left; white-space: normal; }
+.note-table th, .note-table td { padding: 14px 16px; border: 1px solid var(--line); vertical-align: top; white-space: pre-wrap; overflow-wrap: anywhere; }
+.note-table th { color: var(--pink); background: #FFF0F5; font-weight: 750; border-top: 2px solid var(--pink); }
+.note-table td { color: #6D6561; }
+.topic-era-block .note-table-scroll { margin-left: 0; }
 .note-pagination { display: flex; justify-content: space-between; align-items: center; margin-top: 44px; }
 .note-pagination button { background: transparent; color: var(--pink); padding: 8px 0; font-size: 18px; display: flex; align-items: center; gap: 10px; }
 .note-pagination button > span { font-size: 12px; color: #7E706B; }
@@ -122,6 +139,19 @@ main { margin-left: var(--sidebar); padding-top: var(--header); min-height: 100v
 .noscript a { color: var(--pink); text-decoration: underline; }
 .reveal-char { display: inline; }
 .plain-text { white-space: pre-wrap; line-height: 2.15; overflow-wrap: anywhere; font-size: 16px; }
+/* README 的正文文字树：不增设卡片，不重建结构，复制得到原始 Unicode 文本。 */
+.note .note-text-tree {
+  display: block;
+  max-width: 100%;
+  min-width: 0;
+  font-family: var(--mono), "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-variant-ligatures: none;
+  letter-spacing: 0;
+  line-height: 2;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
 
 @media (max-width: 1100px) {
   :root { --sidebar: 230px; }
@@ -148,6 +178,9 @@ main { margin-left: var(--sidebar); padding-top: var(--header); min-height: 100v
   .note-intro, .note-item > p, .highlight-note, .plain-text { font-size: 15px; }
   .topic-era-block { font-size: 15px; }
   .note-item > p, .highlight-note { margin-left: 0; }
+  .note-table-scroll { margin-left: 0; }
+  .note-table { font-size: 14px; }
+  .note-table th, .note-table td { padding: 12px; }
   .note-item { margin-top: 28px; }
   .note-item-number { font-size: 10px; }
   .note-pagination { margin-top: 34px; }

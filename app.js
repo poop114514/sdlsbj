@@ -104,8 +104,20 @@ function parseNotes(text, subject) {
   };
   const checkTopic = (item, i) => {
     if (item.topic === undefined) return;
-    if (subject !== "history") throw new NoteError("FORMAT", `第 ${i + 1} 条地理笔记不应包含 topic；该字段仅用于历史知识点。`);
+    if (!new Set(["history", "geography"]).has(subject)) throw new NoteError("FORMAT", `第 ${i + 1} 条笔记不能在当前学科使用 topic。`);
     checkText(item, "topic", i, true);
+  };
+  const checkTable = (item, noteIndex, itemIndex) => {
+    if (item.table === undefined) return;
+    const fail = detail => { throw new NoteError("FORMAT", `第 ${noteIndex + 1} 条笔记的第 ${itemIndex + 1} 个分项 table：${detail}`); };
+    const table = item.table;
+    if (!table || typeof table !== "object" || Array.isArray(table)) fail("必须是包含 headers 和 rows 的对象。");
+    if (!Array.isArray(table.headers) || !table.headers.length || !table.headers.every(cell => typeof cell === "string")) fail("headers 必须是至少包含一列的字符串数组。");
+    if (!Array.isArray(table.rows)) fail("rows 必须是二维字符串数组。");
+    table.rows.forEach((row, rowIndex) => {
+      if (!Array.isArray(row) || row.length !== table.headers.length) fail(`第 ${rowIndex + 1} 行的单元格数量须与表头 ${table.headers.length} 列一致。`);
+      if (!row.every(cell => typeof cell === "string")) fail(`第 ${rowIndex + 1} 行的单元格必须全部是字符串。`);
+    });
   };
   notes.forEach((note, i) => {
     if (!note || typeof note !== "object" || Array.isArray(note)) throw new NoteError("FORMAT", `第 ${i + 1} 条笔记必须是对象。`);
@@ -122,13 +134,14 @@ function parseNotes(text, subject) {
     checkHighlight(note, i);
     if (note.items !== undefined) {
       if (!Array.isArray(note.items)) throw new NoteError("FORMAT", `第 ${i + 1} 条笔记的 items 必须是数组。`);
-      note.items.forEach(item => {
+      note.items.forEach((item, itemIndex) => {
         if (typeof item === "string") return;
         if (!item || typeof item !== "object" || Array.isArray(item)) throw new NoteError("FORMAT", `第 ${i + 1} 条笔记的 items 条目必须是文本或对象。`);
         ["tittle_3", "heading", "content"].forEach(key => checkText(item, key, i));
         checkTopic(item, i);
         if (subject === "history" && item.tittle_3 !== undefined) throw new NoteError("FORMAT", `第 ${i + 1} 条历史笔记的小标题请使用 heading，不使用 tittle_3。`);
         checkHighlight(item, i);
+        checkTable(item, i, itemIndex);
       });
     }
     if (!["topic", "tittle_0", "tittle_1", "tittle_2", "tittle_3", "content"].some(key => note[key]?.trim()) && !note.items?.length) throw new NoteError("FORMAT", `第 ${i + 1} 条笔记没有可展示的标题或正文。`);
@@ -138,7 +151,6 @@ function parseNotes(text, subject) {
 
 /** 仅抽出显式标记的知识点；同分类同名 topic 合成一页，保留各段朝代与正文。 */
 function organizeNotes(notes, subject) {
-  if (subject !== "history") return notes;
   const chapters = [];
   const topics = [];
   notes.forEach(note => {
@@ -150,7 +162,7 @@ function organizeNotes(notes, subject) {
         subject, year: note.year, demo: note.demo,
         tittle_0: note.tittle_0, tittle_1: note.tittle_1,
         tittle_2: item.heading || item.topic,
-        topic: item.topic, content: item.content, highlight: item.highlight,
+        topic: item.topic, content: item.content, highlight: item.highlight, table: item.table,
         kind: "topic", sourceTitle: note.tittle_2
       });
     });
@@ -167,9 +179,11 @@ function organizeNotes(notes, subject) {
   });
   const merged = new Map();
   topics.forEach(note => {
-    const key = JSON.stringify([note.tittle_0 || "未分类", note.topic]);
+    // 地理答题模板跨课时合页，统一收在「知识方法」分类；历史仍按原分类分别合页。
+    const group = subject === "geography" ? "知识方法" : note.tittle_0 || "未分类";
+    const key = JSON.stringify([group, note.topic]);
     if (!merged.has(key)) merged.set(key, {
-      subject, kind: "topic", tittle_0: note.tittle_0,
+      subject, kind: "topic", tittle_0: group,
       topic: note.topic, tittle_2: note.topic, sections: []
     });
     merged.get(key).sections.push(note);
@@ -230,35 +244,76 @@ function buildTree() {
   $("#archive-count").textContent = String(state.notes.length).padStart(2, "0");
 }
 
+/** 只识别独占一行的 Unicode 分支，普通标点及标题中的「树状图」不会触发。 */
+function isTextTree(text) {
+  return typeof text === "string" && /(?:^|\r?\n)[ │]*(?:├─|└─)/u.test(text);
+}
+
+/** 保留原始文本，不拆分、重排或执行节点文字；同样适用于专题内的文字树。 */
+function contentElement(tag, className, text) {
+  const node = element(tag, className, text);
+  if (isTextTree(text)) node.classList.add("note-text-tree");
+  return node;
+}
+
 function addHighlight(parent, text, color) {
-  const block = element("div", "highlight-note");
+  const block = contentElement("div", "highlight-note", text);
   block.style.setProperty("--highlight", `#${color}`); // 颜色已通过白名单校验。
-  block.textContent = text;
+  // 底纹跟随每行文字，避免整块阅读区域被涂满；原文及文字树缩进保持不变。
+  block.replaceChildren(element("span", "highlight-ink", text));
   parent.append(block);
 }
 
-/** 朝代标签使用独立的深色调色板，不改变原文 highlight 的含义。 */
+/** 只用文本节点写入单元格；分组名称按原数据重复显示，不解释 HTML 或合并标记。 */
+function renderTable(parent, data, label) {
+  const region = element("div", "note-table-scroll");
+  region.setAttribute("role", "region");
+  region.setAttribute("aria-label", `${label}（宽表格可横向滚动）`);
+  region.setAttribute("tabindex", "0");
+  const table = element("table", "note-table");
+  table.setAttribute("aria-label", label);
+  table.style.setProperty("--table-columns", String(data.headers.length));
+  const head = element("thead");
+  const headerRow = element("tr");
+  data.headers.forEach(text => {
+    const cell = element("th", "", text);
+    cell.setAttribute("scope", "col");
+    headerRow.append(cell);
+  });
+  head.append(headerRow);
+  const body = element("tbody");
+  data.rows.forEach(row => {
+    const line = element("tr");
+    row.forEach(text => line.append(element("td", "", text)));
+    body.append(line);
+  });
+  table.append(head, body);
+  region.append(table);
+  parent.append(region);
+}
+
+/** 专题来源标签使用独立的深色调色板，不改变原文 highlight 的含义。 */
 function renderTopicSections(article, sections) {
   const colors = ["#245AC2", "#9C3D16", "#08776C", "#7541A1", "#8F3D65", "#696016", "#355E71"];
   const eras = new Map();
   sections.forEach((source, index) => {
-    const era = source.tittle_1 || "未注明朝代";
-    if (!eras.has(era)) eras.set(era, colors[eras.size % colors.length]);
+    const label = source.tittle_1 || "未注明章节";
+    if (!eras.has(label)) eras.set(label, colors[eras.size % colors.length]);
     const block = element("section", "topic-era-block");
     block.id = `topic-section-${index + 1}`;
-    block.setAttribute("aria-label", source.tittle_2 || era);
-    block.style.setProperty("--era-color", eras.get(era));
-    block.append(element("h2", "topic-era-label", `${era}：`));
+    block.setAttribute("aria-label", source.tittle_2 || label);
+    block.style.setProperty("--era-color", eras.get(label));
+    block.append(element("h2", "topic-era-label", `${label}：`));
     // 某些来源页只用「原因 / 影响」作分项标题，需保留其事件名以免失去语境。
-    if (source.items?.length && source.tittle_2 && source.tittle_2 !== source.topic && !source.tittle_2.startsWith(`${era}：`)) {
-      const context = source.tittle_2.startsWith(era) ? source.tittle_2.slice(era.length) : source.tittle_2;
+    if (source.items?.length && source.tittle_2 && source.tittle_2 !== source.topic && !source.tittle_2.startsWith(`${label}：`)) {
+      const context = source.tittle_2.startsWith(label) ? source.tittle_2.slice(label.length) : source.tittle_2;
       if (context) block.append(element("strong", "topic-point-heading", `${context}：`));
     }
     const appendPoint = (item, heading) => {
       const line = element("p", "topic-line");
       if (heading) line.append(element("strong", "topic-point-heading", `${heading}：`));
       if (item.content) {
-        const text = element("span", "topic-point-content", item.content);
+        const text = contentElement("span", "topic-point-content", item.content);
         if (item.highlight) {
           text.classList.add("has-highlight");
           text.style.setProperty("--highlight", `#${item.highlight}`);
@@ -266,10 +321,11 @@ function renderTopicSections(article, sections) {
         line.append(text);
       }
       block.append(line);
+      if (item.table) renderTable(block, item.table, heading || source.topic || "笔记表格");
     };
     if (source.content || !source.items?.length) {
       // 只去掉已单独显示的朝代前缀；笔记正文始终通过文本节点输出。
-      const prefix = `${era}：`;
+      const prefix = `${label}：`;
       const heading = (source.tittle_2 || "").startsWith(prefix) ? source.tittle_2.slice(prefix.length) : source.tittle_2;
       appendPoint(source, heading === source.topic ? "" : heading);
     }
@@ -301,7 +357,7 @@ function renderNote(note) {
   if (isTopic) renderTopicSections(article, note.sections);
   if (note.content) {
     if (note.highlight) addHighlight(article, note.content, note.highlight);
-    else article.append(element("p", note.plain ? "plain-text" : "note-intro", note.content));
+    else article.append(contentElement("p", note.plain ? "plain-text" : "note-intro", note.content));
   }
   if (note.tittle_3) {
     const heading = element("h2", "", note.tittle_3); heading.id = "knowledge-heading";
@@ -318,8 +374,9 @@ function renderNote(note) {
     }
     if (item.content) {
       if (item.highlight) addHighlight(section, item.content, item.highlight);
-      else section.append(element("p", "", item.content));
+      else section.append(contentElement("p", "", item.content));
     }
+    if (item.table) renderTable(section, item.table, headingText || `表格 ${i + 1}`);
     article.append(section);
   });
   $("#note-pagination").hidden = state.notes.length <= 1;
@@ -353,7 +410,7 @@ function selectNote(index, scroll = false, animate = true) {
  */
 function revealText(roots, delay = 0) {
   if (!window.gsap || reducedMotion.matches) return;
-  const texts = roots.flatMap(root => [...root.querySelectorAll("h1,h2,h3,p,.highlight-note")]);
+  const texts = roots.flatMap(root => [...root.querySelectorAll("h1,h2,h3,p,.highlight-note,th,td")]);
   const total = texts.reduce((sum, node) => sum + node.textContent.length, 0);
   if (total > 8000) {
     gsap.fromTo(texts, { opacity: 0, y: -6 }, { opacity: 1, y: 0, duration: .15, stagger: { amount: .35 }, delay, clearProps: "opacity,transform" });
