@@ -136,7 +136,7 @@ function parseNotes(text, subject) {
   return notes;
 }
 
-/** 仅抽出显式标记的知识点；同名 topic 也各自保留一页，不合并内容。 */
+/** 仅抽出显式标记的知识点；同分类同名 topic 合成一页，保留各段朝代与正文。 */
 function organizeNotes(notes, subject) {
   if (subject !== "history") return notes;
   const chapters = [];
@@ -165,7 +165,16 @@ function organizeNotes(notes, subject) {
     }
     topics.push(...extracted);
   });
-  return [...chapters, ...topics];
+  const merged = new Map();
+  topics.forEach(note => {
+    const key = JSON.stringify([note.tittle_0 || "未分类", note.topic]);
+    if (!merged.has(key)) merged.set(key, {
+      subject, kind: "topic", tittle_0: note.tittle_0,
+      topic: note.topic, tittle_2: note.topic, sections: []
+    });
+    merged.get(key).sections.push(note);
+  });
+  return [...chapters, ...merged.values()];
 }
 
 function updateSubjectUI(subject) {
@@ -185,7 +194,7 @@ function buildTree() {
     const groupName = note.tittle_0 || "未分类";
     const isTopic = note.kind === "topic";
     const title = isTopic ? note.topic : note.tittle_1 || "单元概览";
-    // topic 与章节都是同一分类下的叶节点；共用入口不会合并各页正文。
+    // topic 与章节都是同一分类下的叶节点，专题一页连续阅读。
     const key = `${isTopic ? "topic" : "chapter"}:${title}`;
     if (!groups.has(groupName)) groups.set(groupName, new Map());
     const chapters = groups.get(groupName);
@@ -228,6 +237,50 @@ function addHighlight(parent, text, color) {
   parent.append(block);
 }
 
+/** 朝代标签使用独立的深色调色板，不改变原文 highlight 的含义。 */
+function renderTopicSections(article, sections) {
+  const colors = ["#245AC2", "#9C3D16", "#08776C", "#7541A1", "#8F3D65", "#696016", "#355E71"];
+  const eras = new Map();
+  sections.forEach((source, index) => {
+    const era = source.tittle_1 || "未注明朝代";
+    if (!eras.has(era)) eras.set(era, colors[eras.size % colors.length]);
+    const block = element("section", "topic-era-block");
+    block.id = `topic-section-${index + 1}`;
+    block.setAttribute("aria-label", source.tittle_2 || era);
+    block.style.setProperty("--era-color", eras.get(era));
+    block.append(element("h2", "topic-era-label", `${era}：`));
+    // 某些来源页只用「原因 / 影响」作分项标题，需保留其事件名以免失去语境。
+    if (source.items?.length && source.tittle_2 && source.tittle_2 !== source.topic && !source.tittle_2.startsWith(`${era}：`)) {
+      const context = source.tittle_2.startsWith(era) ? source.tittle_2.slice(era.length) : source.tittle_2;
+      if (context) block.append(element("strong", "topic-point-heading", `${context}：`));
+    }
+    const appendPoint = (item, heading) => {
+      const line = element("p", "topic-line");
+      if (heading) line.append(element("strong", "topic-point-heading", `${heading}：`));
+      if (item.content) {
+        const text = element("span", "topic-point-content", item.content);
+        if (item.highlight) {
+          text.classList.add("has-highlight");
+          text.style.setProperty("--highlight", `#${item.highlight}`);
+        }
+        line.append(text);
+      }
+      block.append(line);
+    };
+    if (source.content || !source.items?.length) {
+      // 只去掉已单独显示的朝代前缀；笔记正文始终通过文本节点输出。
+      const prefix = `${era}：`;
+      const heading = (source.tittle_2 || "").startsWith(prefix) ? source.tittle_2.slice(prefix.length) : source.tittle_2;
+      appendPoint(source, heading === source.topic ? "" : heading);
+    }
+    (source.items || []).forEach(raw => {
+      const item = typeof raw === "string" ? { content: raw } : raw;
+      appendPoint(item, item.heading);
+    });
+    article.append(block);
+  });
+}
+
 function renderNote(note) {
   const article = $("#note-content");
   const config = SUBJECTS[state.subject];
@@ -237,13 +290,15 @@ function renderNote(note) {
   const chapter = note.tittle_1;
   const title = element("h1", "", note.tittle_2 || note.topic || chapter || note.tittle_0 || `${config.label}笔记`); title.id = "note-title";
   const meta = element("div", "note-meta mono");
-  if (note.year) meta.append(element("span", "note-badge", note.year));
+  const year = note.sections ? [...new Set(note.sections.map(section => section.year).filter(Boolean))].join(" / ") : note.year;
+  if (year) meta.append(element("span", "note-badge", year));
   if (isTopic) meta.append(element("span", "topic-badge", `专题 / ${note.topic}`));
   meta.append(element("span", "", [note.tittle_0, chapter].filter(Boolean).join(" / ")));
   if (note.sourceTitle) meta.append(element("span", "", `来源：${note.sourceTitle}`));
-  if (note.demo === true) meta.append(element("span", "demo-badge", "示例内容"));
+  if (note.demo === true || note.sections?.some(section => section.demo === true)) meta.append(element("span", "demo-badge", "示例内容"));
   titleRow.append(title, meta);
   article.replaceChildren(titleRow);
+  if (isTopic) renderTopicSections(article, note.sections);
   if (note.content) {
     if (note.highlight) addHighlight(article, note.content, note.highlight);
     else article.append(element("p", note.plain ? "plain-text" : "note-intro", note.content));

@@ -83,6 +83,12 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 .tree-topic:hover:not(.is-active) { color: var(--topic); background: #EAF0FC; }
 .tree-topic.is-active { color: white; background: var(--topic); }
 .topic-badge, .note.is-topic h1 { color: var(--topic); }
+.topic-era-block { margin: 0 0 26px; font-size: 16px; line-height: 2.15; white-space: pre-wrap; overflow-wrap: anywhere; }
+.note .topic-era-label { display: inline; margin: 0; font-size: inherit; line-height: inherit; color: var(--era-color); font-weight: 850; }
+.topic-line { display: inline; margin: 0; color: #6D6561; }
+.topic-line + .topic-line::before { content: " "; white-space: pre; }
+.topic-point-heading { color: var(--ink); font-weight: 750; }
+.topic-point-content.has-highlight { border-bottom: 2px solid var(--highlight); }
 
 main { margin-left: var(--sidebar); padding-top: var(--header); min-height: 100vh; }
 /* 不限制最大宽度，不绘制卡片底色、外框或装饰边角。 */
@@ -140,6 +146,7 @@ main { margin-left: var(--sidebar); padding-top: var(--header); min-height: 100v
   .demo-badge { font-size: 9px; }
   .note h2 { font-size: 18px; }
   .note-intro, .note-item > p, .highlight-note, .plain-text { font-size: 15px; }
+  .topic-era-block { font-size: 15px; }
   .note-item > p, .highlight-note { margin-left: 0; }
   .note-item { margin-top: 28px; }
   .note-item-number { font-size: 10px; }

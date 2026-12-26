@@ -9,7 +9,11 @@ const source = fs.readFileSync(path.join(root, "app.js"), "utf8");
 
 // 最小 DOM 仅用于检查导航输出；直接运行生产函数，跳过页面事件绑定和首次请求。
 class Node {
-  constructor(tag) { this.tag = tag; this.children = []; this.dataset = {}; this.attributes = {}; }
+  constructor(tag) {
+    this.tag = tag; this.children = []; this.dataset = {}; this.attributes = {};
+    this.style = { setProperty: (key, value) => { this.style[key] = value; } };
+    this.classList = { add: name => { this.className = `${this.className || ""} ${name}`.trim(); } };
+  }
   append(...nodes) {
     nodes.forEach(node => this.children.push(...(node.tag === "fragment" ? node.children : [node])));
   }
@@ -33,6 +37,7 @@ const parse = (notes, subject = "history") => context.parseNotes(JSON.stringify(
 const pages = notes => context.organizeNotes(parse(notes), "history");
 const json = value => JSON.parse(JSON.stringify(value));
 const descendants = node => [node, ...node.children.flatMap(descendants)];
+const content = notes => notes.flatMap(note => note.sections ? content(note.sections) : [note.content, ...(note.items || []).map(item => typeof item === "string" ? item : item.content)]).filter(Boolean).sort();
 
 test("仅抽出已标记分项，保留原正文、普通分项、来源和荧光标记", () => {
   const input = [{
@@ -46,34 +51,38 @@ test("仅抽出已标记分项，保留原正文、普通分项、来源和荧�
   assert.equal(result[0].content, "章节正文");
   assert.deepEqual(json(result[0].items), ["普通分项"]);
   assert.equal(result[1].kind, "topic");
-  assert.equal(result[1].tittle_2, "灭佛原因");
-  assert.equal(result[1].content, "独立正文");
-  assert.equal(result[1].highlight, "FF9933");
-  assert.equal(result[1].sourceTitle, "北朝宗教");
-  assert.equal(result[1].tittle_1, "宗教");
+  assert.equal(result[1].tittle_2, "灭佛");
+  const section = result[1].sections[0];
+  assert.equal(section.tittle_2, "灭佛原因");
+  assert.equal(section.content, "独立正文");
+  assert.equal(section.highlight, "FF9933");
+  assert.equal(section.sourceTitle, "北朝宗教");
+  assert.equal(section.tittle_1, "宗教");
   assert.equal(JSON.stringify(parsed), original);
 });
 
-test("同名 topic 保留独立正文，入口与同名普通章节平级且互不覆盖", () => {
+test("同名 topic 合成一页，入口与同名普通章节平级且互不覆盖", () => {
   const result = pages([
     { tittle_1: "灭佛", content: "普通章节正文" },
     { tittle_1: "北朝宗教", topic: "灭佛", content: "北朝正文" },
     { tittle_1: "唐朝宗教", items: [{ topic: "灭佛", content: "唐朝正文" }] }
   ]);
-  assert.deepEqual(json(result.map(page => page.content)), ["普通章节正文", "北朝正文", "唐朝正文"]);
+  assert.equal(result.length, 2);
+  assert.equal(result[0].content, "普通章节正文");
+  assert.deepEqual(json(result[1].sections.map(section => section.content)), ["北朝正文", "唐朝正文"]);
   context.testPages = result;
   vm.runInContext('state.notes = testPages; state.subject = "history"; buildTree();', context);
   const buttons = descendants(elements["#tree"]).filter(node => node.tag === "button");
   const topics = buttons.filter(node => node.className.includes("tree-topic"));
   assert.equal(buttons.length, 2);
   assert.equal(topics.length, 1);
-  assert.deepEqual(topics.map(node => node.dataset.indices), ["1,2"]);
+  assert.deepEqual(topics.map(node => node.dataset.indices), ["1"]);
   const groups = elements["#tree"].children;
   assert.equal(groups.length, 1);
   assert.equal(groups[0].tag, "details");
   assert.equal(groups[0].className, "tree-group");
   assert.deepEqual(groups[0].children[1].children, buttons);
-  assert.equal(elements["#archive-count"].textContent, "03");
+  assert.equal(elements["#archive-count"].textContent, "02");
 });
 
 test("不同分类的 topic 各归原分类，不额外生成专题分组", () => {
@@ -106,11 +115,36 @@ test("内容全部抽出后不留下空白页，未标记的纯标题页照常�
   assert.deepEqual(json(result.slice(1).map(page => page.topic)), ["甲", "乙"]);
 });
 
-test("顶层知识点与单独标记的子项分别列出，没有重复正文", () => {
+test("同名顶层专题与抽出分项合在一页，正文不重复", () => {
   const result = pages([{ topic: "甲", content: "甲正文", items: ["甲分项", { topic: "甲", content: "独立子项" }] }]);
-  assert.equal(result.length, 2);
-  assert.deepEqual(json(result[0].items), ["甲分项"]);
-  assert.equal(result[1].content, "独立子项");
+  assert.equal(result.length, 1);
+  assert.equal(result[0].sections.length, 2);
+  assert.deepEqual(json(result[0].sections[0].items), ["甲分项"]);
+  assert.equal(result[0].sections[1].content, "独立子项");
+});
+
+test("专题连续渲染朝代标签、小标题和正文，颜色区分且不执行 HTML", () => {
+  const result = pages([
+    { tittle_1: "东汉", topic: "宗教", items: [
+      { heading: "儒学", content: "儒学正文", highlight: "FF9933" },
+      { heading: "道教", content: "<img src=x onerror=alert(1)>" }
+    ] },
+    { tittle_1: "唐朝", topic: "宗教", tittle_2: "唐朝：三教并行", content: "唐朝正文" },
+    { tittle_1: "东汉", topic: "宗教", content: "补充正文" },
+    { tittle_1: "唐朝", topic: "宗教", tittle_2: "唐朝灭佛及其影响", items: [{ heading: "原因", content: "原因正文" }] }
+  ]);
+  const article = new Node("article");
+  context.renderTopicSections(article, result[0].sections);
+  assert.equal(article.children.length, 4);
+  const labels = descendants(article).filter(node => node.className === "topic-era-label");
+  assert.deepEqual(labels.map(node => node.textContent), ["东汉：", "唐朝：", "东汉：", "唐朝："]);
+  assert.notEqual(article.children[0].style["--era-color"], article.children[1].style["--era-color"]);
+  assert.equal(article.children[0].style["--era-color"], article.children[2].style["--era-color"]);
+  const nodes = descendants(article);
+  assert.deepEqual(nodes.filter(node => node.tag === "strong").map(node => node.textContent), ["儒学：", "道教：", "三教并行：", "灭佛及其影响：", "原因："]);
+  assert.ok(nodes.some(node => node.textContent === "<img src=x onerror=alert(1)>"));
+  assert.equal(nodes.some(node => node.tag === "img"), false);
+  assert.ok(nodes.some(node => node.style["--highlight"] === "#FF9933"));
 });
 
 test("顶层及分项 topic 都必须是非空历史字段，章节名可与之不同", () => {
@@ -125,20 +159,21 @@ test("顶层及分项 topic 都必须是非空历史字段，章节名可与之�
   assert.deepEqual(json(context.organizeNotes(geography, "geography")), json(geography));
 });
 
-test("实际历史数据保留 17 页，红字宗教专题与朝代入口平级，正文逐条保留一次", () => {
+test("17 条源记录生成 10 个普通页面和 1 个宗教专题，7 段正文逐条保留一次", () => {
   const input = context.parseNotes(fs.readFileSync(path.join(root, "history.txt"), "utf8"), "history");
   const result = context.organizeNotes(input, "history");
   assert.equal(input.length, 17);
-  assert.equal(result.length, 17);
+  assert.equal(result.length, 11);
   assert.equal(result.filter(page => page.kind !== "topic").length, 10);
-  assert.deepEqual(json(result.filter(page => page.kind === "topic").map(page => page.topic)), Array(7).fill("汉-唐的宗教"));
+  assert.deepEqual(json(result.filter(page => page.kind === "topic").map(page => page.topic)), ["汉-唐的宗教"]);
+  assert.equal(result[10].sections.length, 7);
+  assert.deepEqual(json(result[10].sections.map(section => section.tittle_1)), ["两汉", "西汉", "东汉", "三国两晋南北朝", "隋朝", "唐朝", "唐朝"]);
   context.testPages = result;
   vm.runInContext('state.notes = testPages; buildTree();', context);
   const groups = elements["#tree"].children;
   assert.equal(groups.length, 1);
   const buttons = groups[0].children[1].children;
   assert.deepEqual(buttons.map(button => button.children[1].textContent), ["新石器时代", "夏朝", "商朝、西周", "春秋战国", "两汉", "西汉", "东汉", "三国两晋南北朝", "汉-唐的宗教"]);
-  assert.equal(buttons.at(-1).dataset.indices, "10,11,12,13,14,15,16");
-  const content = notes => notes.flatMap(note => [note.content, ...(note.items || []).map(item => typeof item === "string" ? item : item.content)]).filter(Boolean).sort();
+  assert.equal(buttons.at(-1).dataset.indices, "10");
   assert.deepEqual(json(content(result)), json(content(input)));
 });
